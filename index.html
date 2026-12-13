@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Deep Delve — Procedural Roguelike</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;background:#07080c;color:#d8dde8;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow:hidden}
+#wrap{display:flex;flex-direction:column;height:100%}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;background:#0d1017;border-bottom:1px solid #232838}
+h1{font-size:19px;letter-spacing:.12em;color:#f0b35e;text-shadow:0 0 14px #f0b35e66}
+.sub{font-size:11px;color:#8b93a7;letter-spacing:.06em}
+#hud{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px;margin-left:auto}
+.bar{width:150px;height:14px;background:#1a1e2a;border:1px solid #39405a;border-radius:7px;overflow:hidden}
+#hpfill{height:100%;background:linear-gradient(90deg,#c0392b,#e67e22);width:100%;transition:width .2s}
+button{background:#171b28;color:#d8dde8;border:1px solid #39405a;border-radius:8px;padding:7px 10px;font-size:13px;cursor:pointer}
+button:hover{background:#232a3f}
+#main{flex:1;position:relative;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;background:#05060a;touch-action:none}
+#log{position:absolute;left:10px;bottom:10px;max-width:min(520px,86vw);font-size:12.5px;line-height:1.45;color:#c9d1e3;text-shadow:0 1px 3px #000;pointer-events:none}
+#log div{opacity:.92}
+#banner{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#0d1017e6;border:1px solid #f0b35e88;color:#f0b35e;padding:7px 14px;border-radius:20px;font-size:13px;letter-spacing:.08em;pointer-events:none}
+#overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#05060acc;z-index:5}
+#card{background:#10131d;border:1px solid #39405a;border-radius:14px;padding:24px;max-width:440px;width:92%;text-align:center;box-shadow:0 20px 60px #000}
+#card h2{color:#f0b35e;margin-bottom:10px}#card p{line-height:1.6;font-size:14px;color:#aeb6c8;white-space:pre-line}
+#helpOverlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#05060acc;z-index:6}
+#helpcard{background:#10131d;border:1px solid #39405a;border-radius:14px;padding:22px 24px;max-width:560px;width:94%;max-height:88%;overflow-y:auto;text-align:left;box-shadow:0 20px 60px #000}
+#helpcard h2{color:#f0b35e;margin-bottom:8px;text-align:center}
+#helpcard h3{color:#f0b35e;font-size:13px;letter-spacing:.08em;margin:14px 0 5px}
+#helpcard p,#helpcard li{line-height:1.55;font-size:13.5px;color:#aeb6c8}
+#helpcard ul{margin-left:18px}
+#helpcard .kbd{color:#f0b35e}
+#helpcard .closeRow{text-align:center;margin-top:16px}
+#dpad{position:absolute;right:12px;bottom:12px;display:none;grid-template-columns:52px 52px 52px;grid-template-rows:52px 52px 52px;gap:5px;z-index:4}
+#dpad button{font-size:20px;padding:0;background:#171b28cc}
+@media(pointer:coarse){#dpad{display:grid}}
+footer{padding:6px 10px;font-size:11.5px;color:#788198;background:#0d1017;border-top:1px solid #232838;display:flex;gap:12px;flex-wrap:wrap}
+.kbd{color:#f0b35e}
+</style>
+</head>
+<body>
+<div id="wrap">
+<header>
+<div><h1>DEEP DELVE</h1><div class="sub">PROCEDURAL ROGUELIKE &bull; TURN-BASED MELEE</div></div>
+<div id="hud">
+<span id="depth">Depth 1</span><span>HP</span><div class="bar"><div id="hpfill"></div></div><span id="hptext">30/30</span>
+<span id="stats">Atk 5 &bull; Def 0 &bull; Gold 0 &bull; Potions 1 (Q)</span>
+<button id="btnDemo">Demo</button><button id="btnPause">Pause</button><button id="btnMute">Sound: On</button><button id="btnFull">Fullscreen</button><button id="btnNew">New Run</button><button id="btnHelp">Help</button>
+</div></header>
+<div id="main">
+<canvas id="game"></canvas>
+<div id="banner">AI AUTOPLAY — press any key / tap to take control</div>
+<div id="log"></div>
+<div id="dpad">
+<span></span><button data-dir="0,-1">&#9650;</button><span></span>
+<button data-dir="-1,0">&#9664;</button><button data-dir="0,0">Wait</button><button data-dir="1,0">&#9654;</button>
+<span></span><button data-dir="0,1">&#9660;</button><span></span>
+</div>
+<div id="overlay"><div id="card"><h2 id="ovTitle">You Died</h2><p id="ovText"></p><br><button id="btnAgain">Delve Again</button></div></div>
+<div id="helpOverlay"><div id="helpcard"><h2>HOW TO PLAY</h2>
+<h3>GOAL</h3>
+<p>Delve as deep as you can. Every level is a brand-new procedurally generated dungeon — find the glowing staircase, descend, gather gold and gear, and survive. Combat is turn-based: you move, then every enemy acts. Death is permanent — when you fall, the run ends and only your records remain (deepest depth and best gold haul, saved on this device).</p>
+<h3>CONTROLS</h3>
+<ul>
+<li><span class="kbd">WASD / Arrow keys</span> — move; step into an enemy to attack it</li>
+<li><span class="kbd">Tap / click a tile</span> — auto-path there (A*); tap an adjacent enemy to attack it</li>
+<li><span class="kbd">On-screen D-pad</span> (touch) — move, or Wait in the centre</li>
+<li><span class="kbd">Q</span> — drink a potion (+14 HP) &nbsp;·&nbsp; <span class="kbd">&gt;</span> or <span class="kbd">Enter</span> — descend stairs (stepping onto them also works)</li>
+<li><span class="kbd">.</span> — wait a turn &nbsp;·&nbsp; <span class="kbd">P / Esc</span> — pause &nbsp;·&nbsp; <span class="kbd">M</span> — mute</li>
+</ul>
+<h3>AI AUTOPLAY (DEMO)</h3>
+<p>The game loads in Demo mode: an AI explorer plays for you — it maps the level by exploring frontiers, picks up loot it has seen, drinks a potion when badly hurt, flees when near death with no potions, and heads for the stairs once most of the level is explored. Press any key, tap, or use the D-pad to take control instantly; the <b>Demo</b> button hands control back to the AI.</p>
+<h3>VISION, LOOT &amp; SCORING</h3>
+<p>You see only what your torch reveals (radius 9, real shadowcasting line-of-sight). Areas you have explored stay on screen, dimmed — fog-of-war memory. Enemies hunt with the <i>same</i> vision: if they spot you they chase your position, then search where they last saw you. Break line of sight to lose them. Loot is drawn as icons: <b>potion flasks</b> (green), <b>gold coin piles</b> (kills also drop a little), <b>swords</b> (+2 Attack), <b>shields</b> (+1 Defence), <b>vitality hearts</b> (+4 max HP). Dungeons grow bigger and enemies tougher with every depth.</p>
+<h3>ENEMIES</h3>
+<ul>
+<li><b>Sewer Rat</b> — weak, but moves twice per turn</li>
+<li><b>Goblin</b> — the balanced baseline hunter</li>
+<li><b>Skeleton Archer</b> — shoots from range 2–6 and keeps its distance; corner it</li>
+<li><b>Orc Brute</b> — slow (acts every other turn) but armoured and hits hard</li>
+<li><b>Wraith</b> — a hard-hitting hunter found on deeper levels</li>
+</ul>
+<h3>TIPS</h3>
+<ul>
+<li>Fight in doorways and corridors so only one enemy can reach you at a time.</li>
+<li>No line of sight, no hunt — duck around a corner and a pursuer only knows where you <i>were</i>.</li>
+<li>Drink potions early rather than brave — a dead delver keeps nothing.</li>
+<li>Grab every sword and armour piece: attack and defence compound over many depths.</li>
+</ul>
+<div class="closeRow"><button id="btnHelpClose">Close</button></div>
+</div></div>
+</div>
+<footer><span><span class="kbd">WASD / Arrows</span> move &amp; attack</span><span><span class="kbd">Q</span> potion</span><span><span class="kbd">&gt;</span> / Enter stairs</span><span><span class="kbd">P</span> pause</span><span><span class="kbd">M</span> mute</span><span>Tap a tile to path there</span><span id="records"></span></footer>
+</div>
+<script>
+"use strict";
+/*CORE_BEGIN*/
+// Seeded RNG (mulberry32) — reproducible dungeons from a seed.
+function mulberry32(seed){let a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function key(x,y){return x+","+y;}
+function inBounds(w,h,x,y){return x>=0&&y>=0&&x<w&&y<h;}
+function isFloor(tiles,w,h,x,y){return inBounds(w,h,x,y)&&tiles[y][x]===1;}
+function countFloor(tiles){let n=0;for(const row of tiles)for(const c of row)if(c===1)n++;return n;}
+function floodFillCount(tiles,start){const h=tiles.length,w=tiles[0].length;if(!isFloor(tiles,w,h,start.x,start.y))return 0;const seen=new Set([key(start.x,start.y)]);const q=[start];while(q.length){const c=q.pop();for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=c.x+dx,ny=c.y+dy,k=key(nx,ny);if(isFloor(tiles,w,h,nx,ny)&&!seen.has(k)){seen.add(k);q.push({x:nx,y:ny});}}}return seen.size;}
+// BSP dungeon generation + verified connectivity repair.
+function generateDungeon(seed,depth){
+  const rng=mulberry32(seed);
+  const W=Math.min(76,54+depth*2),H=Math.min(52,36+depth);
+  const tiles=Array.from({length:H},()=>Array(W).fill(0));
+  function split(node,min){const out=[];(function rec(n){const canW=n.w>min*2+2,canH=n.h>min*2+2;if(!canW&&!canH){out.push(n);return;}let vert;if(canW&&canH)vert=rng()<0.5;else vert=canW;if(vert){const cut=min+Math.floor(rng()*(n.w-min*2));rec({x:n.x,y:n.y,w:cut,h:n.h});rec({x:n.x+cut,y:n.y,w:n.w-cut,h:n.h});}else{const cut=min+Math.floor(rng()*(n.h-min*2));rec({x:n.x,y:n.y,w:n.w,h:cut});rec({x:n.x,y:n.y+cut,w:n.w,h:n.h-cut});}})(node);return out;}
+  const leaves=split({x:1,y:1,w:W-2,h:H-2},9);
+  const rooms=[];
+  for(const leaf of leaves){
+    const rw=4+Math.floor(rng()*Math.max(2,leaf.w-5)),rh=3+Math.floor(rng()*Math.max(2,leaf.h-4));
+    const rx=leaf.x+Math.floor(rng()*Math.max(1,leaf.w-rw)),ry=leaf.y+Math.floor(rng()*Math.max(1,leaf.h-rh));
+    const room={x:rx,y:ry,w:rw,h:rh,cx:rx+Math.floor(rw/2),cy:ry+Math.floor(rh/2)};
+    rooms.push(room);
+    for(let y=ry;y<ry+rh;y++)for(let x=rx;x<rx+rw;x++)tiles[y][x]=1;
+  }
+  function corridor(x1,y1,x2,y2){let x=x1,y=y1;const horizFirst=rng()<0.5;function stepX(){while(x!==x2){tiles[y][x]=1;x+=Math.sign(x2-x);}}function stepY(){while(y!==y2){tiles[y][x]=1;y+=Math.sign(y2-y);}}if(horizFirst){stepX();stepY();}else{stepY();stepX();}tiles[y][x]=1;}
+  // Connect room centres in sequence, plus extra loops — BSP sibling links approximated by a spanning chain.
+  const order=rooms.slice();
+  for(let i=1;i<order.length;i++)corridor(order[i-1].cx,order[i-1].cy,order[i].cx,order[i].cy);
+  for(let i=0;i<Math.floor(rooms.length/3);i++){const a=rooms[Math.floor(rng()*rooms.length)],b=rooms[Math.floor(rng()*rooms.length)];corridor(a.cx,a.cy,b.cx,b.cy);}
+  // VERIFY with flood fill; REPAIR any unreachable floor by carving a corridor to the reachable region.
+  function repair(){
+    for(let iter=0;iter<200;iter++){
+      const start={x:rooms[0].cx,y:rooms[0].cy};
+      const seen=new Set([key(start.x,start.y)]);const q=[start];
+      while(q.length){const c=q.pop();for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=c.x+dx,ny=c.y+dy,k=key(nx,ny);if(isFloor(tiles,W,H,nx,ny)&&!seen.has(k)){seen.add(k);q.push({x:nx,y:ny});}}}
+      let target=null;
+      for(let y=0;y<H&&!target;y++)for(let x=0;x<W;x++)if(tiles[y][x]===1&&!seen.has(key(x,y))){target={x,y};break;}
+      if(!target)return true;
+      // Carve L corridor from unreachable tile to nearest seen tile.
+      let best=null,bd=1e9;for(const k of seen){const[a,b]=k.split(",").map(Number);const d=Math.abs(a-target.x)+Math.abs(b-target.y);if(d<bd){bd=d;best={x:a,y:b};}}
+      let x=target.x,y=target.y;while(x!==best.x){tiles[y][x]=1;x+=Math.sign(best.x-x);}while(y!==best.y){tiles[y][x]=1;y+=Math.sign(best.y-y);}tiles[y][x]=1;
+    }return false;
+  }
+  repair();
+  // BFS distances from player start to pick the farthest room centre for stairs.
+  const playerStart={x:rooms[0].cx,y:rooms[0].cy};
+  const dist=new Map([[key(playerStart.x,playerStart.y),0]]);const q=[playerStart];
+  while(q.length){const c=q.shift();for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=c.x+dx,ny=c.y+dy,k=key(nx,ny);if(isFloor(tiles,W,H,nx,ny)&&!dist.has(k)){dist.set(k,dist.get(key(c.x,c.y))+1);q.push({x:nx,y:ny});}}}
+  let stairs=playerStart,best=-1;for(const r of rooms){const d=dist.get(key(r.cx,r.cy));if(d!==undefined&&d>best){best=d;stairs={x:r.cx,y:r.cy};}}
+  if(stairs.x===playerStart.x&&stairs.y===playerStart.y)stairs={x:rooms[rooms.length-1].cx,y:rooms[rooms.length-1].cy};
+  return {width:W,height:H,tiles,rooms,playerStart,stairs,seed,depth,connected:floodFillCount(tiles,playerStart)===countFloor(tiles)};
+}
+// Recursive shadowcasting FOV (8 octants). Returns a Set of "x,y" visible tiles.
+function computeFOV(tiles,ox,oy,radius){
+  const h=tiles.length,w=tiles[0].length;const visible=new Set([key(ox,oy)]);
+  const blocking=(x,y)=>!inBounds(w,h,x,y)||tiles[y][x]===0;
+  const transforms=[[1,0,0,1],[1,0,0,-1],[-1,0,0,1],[-1,0,0,-1],[0,1,1,0],[0,1,-1,0],[0,-1,1,0],[0,-1,-1,0]];
+  function cast(row,start,end,xx,xy,yx,yy){
+    if(start>=end)return;let nextStart=start;
+    for(let j=row;j<=radius;j++){
+      let blocked=false;
+      for(let dx=0;dx<=j;dx++){
+        const dy=-j;
+        const lSlope=(dx-0.5)/(j+0.5),rSlope=(dx+0.5)/(j-0.5);
+        if(rSlope<start)continue;if(lSlope>end)break;
+        const x=ox+dx*xx+dy*xy,y=oy+dx*yx+dy*yy;
+        if(dx*dx+j*j<=radius*radius&&inBounds(w,h,x,y))visible.add(key(x,y));
+        const curBlocked=blocking(x,y);
+        if(blocked){if(curBlocked)nextStart=rSlope;else{blocked=false;start=nextStart;}}
+        else if(curBlocked&&j<radius){cast(j+1,start,lSlope,xx,xy,yx,yy);blocked=true;nextStart=rSlope;}
+      }
+      if(blocked)break;
+    }
+  }
+  for(const[xx,xy,yx,yy]of transforms)cast(1,0,1,xx,xy,yx,yy);
+  return visible;
+}
+// A* pathfinding (4-directional, Manhattan heuristic). Returns path excluding start, [] if none.
+function astar(tiles,start,goal){
+  const h=tiles.length,w=tiles[0].length;
+  if(!isFloor(tiles,w,h,goal.x,goal.y))return[];
+  if(start.x===goal.x&&start.y===goal.y)return[];
+  const open=[{x:start.x,y:start.y,g:0,f:Math.abs(goal.x-start.x)+Math.abs(goal.y-start.y)}];
+  const came=new Map(),gs=new Map([[key(start.x,start.y),0]]),closed=new Set();
+  while(open.length){
+    let bi=0;for(let i=1;i<open.length;i++)if(open[i].f<open[bi].f)bi=i;
+    const cur=open.splice(bi,1)[0],ck=key(cur.x,cur.y);
+    if(closed.has(ck))continue;closed.add(ck);
+    if(cur.x===goal.x&&cur.y===goal.y){const path=[];let c=cur,k=ck;while(k!==key(start.x,start.y)){path.unshift({x:c.x,y:c.y});const p=came.get(k);c={x:p[0],y:p[1]};k=key(c.x,c.y);}return path;}
+    for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){
+      const nx=cur.x+dx,ny=cur.y+dy,nk=key(nx,ny);
+      if(!isFloor(tiles,w,h,nx,ny)||closed.has(nk))continue;
+      const ng=cur.g+1;
+      if(gs.has(nk)&&gs.get(nk)<=ng)continue;
+      gs.set(nk,ng);came.set(nk,[cur.x,cur.y]);
+      open.push({x:nx,y:ny,g:ng,f:ng+Math.abs(goal.x-nx)+Math.abs(goal.y-ny)});
+    }
+  }return[];
+}
+function bfsPath(tiles,start,goalFn,walkableFn){
+  const h=tiles.length,w=tiles[0].length;const prev=new Map();const seen=new Set([key(start.x,start.y)]);const q=[{x:start.x,y:start.y}];
+  while(q.length){const c=q.shift();if(!(c.x===start.x&&c.y===start.y)&&goalFn(c)){const path=[];let cur=c,k=key(cur.x,cur.y);while(k!==key(start.x,start.y)){path.unshift({x:cur.x,y:cur.y});const p=prev.get(k);cur={x:p[0],y:p[1]};k=key(cur.x,cur.y);}return path;}
+    for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=c.x+dx,ny=c.y+dy,k=key(nx,ny);if(seen.has(k))continue;if(!isFloor(tiles,w,h,nx,ny))continue;if(walkableFn&&!walkableFn(nx,ny)&&!goalFn({x:nx,y:ny}))continue;seen.add(k);prev.set(k,[c.x,c.y]);q.push({x:nx,y:ny});}}
+  return[];
+}
+/*CORE_END*/
+</script>
+<script>
+"use strict";
+// ===== GAME (turn-based melee) =====
+const canvas=document.getElementById("game"),ctx=canvas.getContext("2d");
+const $=id=>document.getElementById(id);
+let W=0,H=0;function resize(){const r=canvas.parentElement.getBoundingClientRect();W=canvas.width=r.width*devicePixelRatio;H=canvas.height=r.height*devicePixelRatio;}addEventListener("resize",resize);resize();
+let muted=localStorage.getItem("deepDelveMute")==="1";
+let audioCtx=null;function beep(f,d,type){if(muted)return;try{audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=type||"square";o.frequency.value=f;g.gain.setValueAtTime(.06,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+(d||.07));o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+(d||.07));}catch(e){}}
+const TYPES={
+ rat:{name:"Sewer Rat",ch:"r",color:"#b08968",hp:6,atk:2,def:0,speed:2,xp:1,desc:"fast weak"},
+ goblin:{name:"Goblin",ch:"g",color:"#7bc47f",hp:12,atk:4,def:0,speed:1},
+ skeleton:{name:"Skeleton Archer",ch:"s",color:"#e8e8e8",hp:10,atk:3,def:0,speed:1,ranged:6},
+ orc:{name:"Orc Brute",ch:"o",color:"#4caf50",hp:26,atk:7,def:2,speed:0.5},
+ wraith:{name:"Wraith",ch:"w",color:"#9fa8ff",hp:16,atk:6,def:1,speed:1},
+};
+let G=null;
+function records(){try{return JSON.parse(localStorage.getItem("deepDelveRecords")||"{}");}catch(e){return{};}}
+function saveRecord(){const r=records();r.deepest=Math.max(r.deepest||0,G.depth);if(!r.best||G.gold>r.best.gold)r.best={depth:G.depth,kills:G.kills,gold:G.gold,turns:G.turns};localStorage.setItem("deepDelveRecords",JSON.stringify(r));showRecords();}
+function showRecords(){const r=records();$("records").textContent=r.deepest?("Record: deepest "+r.deepest+(r.best?(" · best gold "+r.best.gold+" · kills "+r.best.kills):"")):"No records yet";}
+function log(msg){const el=$("log");const d=document.createElement("div");d.textContent=msg;el.appendChild(d);while(el.children.length>6)el.removeChild(el.firstChild);setTimeout(()=>{if(d.parentNode)d.style.opacity=".45";},4000);}
+let particles=[];
+function burst(x,y,color,n){for(let i=0;i<(n||10);i++)particles.push({x:x+.5,y:y+.5,vx:(Math.random()-.5)*.22,vy:(Math.random()-.5)*.22,life:1,color});}
+function newRun(seed){
+ G={depth:1,turns:0,kills:0,gold:0,over:false,paused:false,demo:true,aiTimer:0,pathQueue:[],seed:(seed!==undefined?seed:(Date.now()%2147483647))};
+ G.player={x:0,y:0,hp:30,maxhp:30,atk:5,def:0,potions:1,weapon:0};
+ loadLevel(1);
+ log("A new delve begins. The AI is demonstrating — take over any time.");
+ showRecords();updateHUD();
+}
+function loadLevel(depth){
+ G.depth=depth;
+ const d=generateDungeon(G.seed+depth*7919,depth);
+ G.map=d;G.tiles=d.tiles;G.stairs=d.stairs;
+ G.player.x=d.playerStart.x;G.player.y=d.playerStart.y;
+ G.explored=new Set();G.visible=new Set();G.enemies=[];G.items=[];G.pathQueue=[];
+ const rng=mulberry32(G.seed+depth*131);
+ const spots=d.rooms.slice(1).flatMap(r=>{const a=[];for(let i=0;i<3;i++)a.push({x:r.x+Math.floor(rng()*r.w),y:r.y+Math.floor(rng()*r.h)});return a;}).filter(p=>!(p.x===G.player.x&&p.y===G.player.y));
+ function take(){return spots.splice(Math.floor(rng()*spots.length),1)[0];}
+ const nE=Math.min(22,6+depth*2);
+ const pool=depth<2?["rat","goblin"]:depth<3?["rat","goblin","skeleton"]:depth<5?["goblin","skeleton","orc","rat"]:["goblin","skeleton","orc","wraith"];
+ for(let i=0;i<nE&&spots.length;i++){const s=take();if(!s)break;const t=pool[Math.floor(rng()*pool.length)];const base=TYPES[t];const hp=base.hp+depth*2;
+   G.enemies.push({x:s.x,y:s.y,type:t,name:base.name,ch:base.ch,color:base.color,hp,maxhp:hp,atk:base.atk+Math.floor(depth/2),def:base.def,speed:base.speed,ranged:base.ranged||0,lastKnown:null,searchTurns:0,cooldown:0,phase:rng()<.5?0:1});}
+ const nI=6+Math.floor(rng()*5);
+ for(let i=0;i<nI&&spots.length;i++){const s=take();if(!s)break;const roll=rng();const kind=roll<.35?"potion":roll<.65?"gold":roll<.82?"sword":roll<.93?"armor":"heart";
+   G.items.push({x:s.x,y:s.y,kind,amount:kind==="gold"?5+Math.floor(rng()*20):kind==="sword"?2:kind==="armor"?1:0});}
+ recomputeFOV();
+}
+function recomputeFOV(){G.visible=computeFOV(G.tiles,G.player.x,G.player.y,9);for(const k of G.visible)G.explored.add(k);}
+function enemyAt(x,y){return G.enemies.find(e=>e.hp>0&&e.x===x&&e.y===y);}
+function itemAt(x,y){return G.items.find(i=>i.x===x&&i.y===y);}
+function updateHUD(){$("depth").textContent="Depth "+G.depth;$("hptext").textContent=G.player.hp+"/"+G.player.maxhp;$("hpfill").style.width=Math.max(0,G.player.hp/G.player.maxhp*100)+"%";$("stats").textContent="Atk "+(G.player.atk+G.player.weapon)+" · Def "+G.player.def+" · Gold "+G.gold+" · Potions "+G.player.potions+" (Q) · Kills "+G.kills+" · Turns "+G.turns;$("btnMute").textContent=muted?"Sound: Off":"Sound: On";$("banner").style.display=G.demo?"block":"none";}
+function damagePlayer(amount,src){const dmg=Math.max(1,amount-G.player.def+Math.floor(Math.random()*3)-1);G.player.hp-=dmg;burst(G.player.x,G.player.y,"#e74c3c",12);beep(140,.09,"sawtooth");log(src+" hits you for "+dmg+".");if(G.player.hp<=0)gameOver();}
+function attackEnemy(e){const dmg=Math.max(1,G.player.atk+G.player.weapon+Math.floor(Math.random()*4)-e.def);e.hp-=dmg;burst(e.x,e.y,"#f0b35e",12);beep(520,.05);log("You hit "+e.name+" for "+dmg+(e.hp<=0?" — slain!":""));if(e.hp<=0){G.kills++;G.gold+=2+Math.floor(Math.random()*6);burst(e.x,e.y,"#ffffff",18);}}
+function pickup(){const it=itemAt(G.player.x,G.player.y);if(!it)return;const idx=G.items.indexOf(it);
+ if(it.kind==="potion"){G.player.potions++;log("Picked up a potion.");}
+ else if(it.kind==="gold"){G.gold+=it.amount;log("Picked up "+it.amount+" gold.");beep(880,.06);}
+ else if(it.kind==="sword"){G.player.weapon+=it.amount;log("Found a sharper blade! Attack +"+it.amount+".");}
+ else if(it.kind==="armor"){G.player.def+=it.amount;log("Found armor! Defence +"+it.amount+".");}
+ else if(it.kind==="heart"){G.player.maxhp+=4;G.player.hp+=4;log("Vitality charm! Max HP +4.");}
+ G.items.splice(idx,1);beep(700,.05);}
+function drinkPotion(){if(G.player.potions<=0){if(!G.demo)log("No potions left.");return false;}if(G.player.hp>=G.player.maxhp)return false;G.player.potions--;G.player.hp=Math.min(G.player.maxhp,G.player.hp+14);burst(G.player.x,G.player.y,"#2ecc71",14);beep(660,.1,"sine");log("You quaff a potion (+14 HP).");return true;}
+function descend(){if(G.player.x===G.stairs.x&&G.player.y===G.stairs.y){log("You descend deeper…");beep(220,.15,"sine");loadLevel(G.depth+1);saveRecord();return true;}return false;}
+function tryMove(dx,dy){
+ if(G.over||G.paused)return;
+ const nx=G.player.x+dx,ny=G.player.y+dy;
+ if(dx===0&&dy===0){endTurn();return;}
+ const e=enemyAt(nx,ny);if(e){attackEnemy(e);endTurn();return;}
+ if(!isFloor(G.tiles,G.map.width,G.map.height,nx,ny))return;
+ G.player.x=nx;G.player.y=ny;pickup();
+ if(descend()){updateHUD();return;}
+ endTurn();
+}
+function endTurn(){
+ G.turns++;G.enemies=G.enemies.filter(e=>e.hp>0);
+ for(const e of G.enemies)enemyTurn(e);
+ G.enemies=G.enemies.filter(e=>e.hp>0);
+ recomputeFOV();updateHUD();
+ if(G.player.hp<=0)gameOver();
+}
+function canSee(e){const vis=computeFOV(G.tiles,e.x,e.y,e.ranged?7:8);return vis.has(key(G.player.x,G.player.y));}
+function moveEnemyToward(e,tx,ty){
+ // A* toward target; if target tile occupied by player, attack instead handled by caller.
+ let path=astar(G.tiles,{x:e.x,y:e.y},{x:tx,y:ty});
+ if(!path.length)return;
+ // A* goal may be player's tile: step up to adjacent, then attack.
+ let step=path[0];
+ if(step.x===G.player.x&&step.y===G.player.y){damagePlayer(e.atk,e.name);return;}
+ if(enemyAt(step.x,step.y))return;
+ e.x=step.x;e.y=step.y;
+}
+function enemyTurn(e){
+ if(G.over)return;
+ e.phase++;
+ const dist=Math.abs(e.x-G.player.x)+Math.abs(e.y-G.player.y);
+ const sees=canSee(e);
+ if(sees){e.lastKnown={x:G.player.x,y:G.player.y};e.searchTurns=3;}
+ // Ranged: shoot if in range + LOS, with cooldown.
+ if(e.ranged&&sees&&dist>=2&&dist<=e.ranged){if(e.cooldown<=0){e.cooldown=2;burst(G.player.x,G.player.y,"#e8e8e8",8);damagePlayer(e.atk,e.name+" (arrow)");}else e.cooldown--;return;}
+ if(dist===1){ // melee, respecting speed: tanks attack/move every other turn
+   if(e.speed<1&&e.phase%2===0)return;
+   damagePlayer(e.atk,e.name);return;
+ }
+ let moves=e.speed>=2?2:1;
+ if(e.speed<1&&e.phase%2===0)moves=0;
+ for(let m=0;m<moves;m++){
+   if(Math.abs(e.x-G.player.x)+Math.abs(e.y-G.player.y)===1){damagePlayer(e.atk,e.name);break;}
+   if(sees||e.lastKnown){
+     const t=sees?{x:G.player.x,y:G.player.y}:e.lastKnown;
+     if(e.x===t.x&&e.y===t.y){e.lastKnown=null;e.searchTurns=0;break;}
+     moveEnemyToward(e,t.x,t.y);
+     if(!sees&&e.x===t.x&&e.y===t.y){e.lastKnown=null;e.searchTurns=2;}
+   }else if(e.searchTurns>0){e.searchTurns--;wander(e);}
+   else wander(e);
+ }
+}
+function wander(e){const dirs=[[1,0],[-1,0],[0,1],[0,-1]].sort(()=>Math.random()-.5);for(const[dx,dy]of dirs){const nx=e.x+dx,ny=e.y+dy;if(isFloor(G.tiles,G.map.width,G.map.height,nx,ny)&&!enemyAt(nx,ny)&&!(nx===G.player.x&&ny===G.player.y)){e.x=nx;e.y=ny;return;}}}
+// AI AUTOPLAY — explores frontiers, fights/flees by HP, loots, drinks, descends.
+function aiStep(){
+ if(!G||G.over||G.paused||!G.demo)return;
+ const p=G.player;
+ if(p.hp<=p.maxhp*0.4&&p.potions>0){if(drinkPotion()){endTurn();return;}}
+ const adj=G.enemies.filter(e=>e.hp>0&&Math.abs(e.x-p.x)+Math.abs(e.y-p.y)===1);
+ if(adj.length){
+   if(p.hp<p.maxhp*0.28&&p.potions===0){ // flee: step maximising distance from enemies
+     let best=null,bs=-1;for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1],[0,0]]){const nx=p.x+dx,ny=p.y+dy;if(!isFloor(G.tiles,G.map.width,G.map.height,nx,ny)||enemyAt(nx,ny))continue;const d=Math.min(...G.enemies.filter(e=>e.hp>0).map(e=>Math.abs(e.x-nx)+Math.abs(e.y-ny)));if(d>bs){bs=d;best=[dx,dy];}}
+     if(best){tryMove(best[0],best[1]);return;}
+   }
+   attackEnemy(adj[0]);endTurn();return;
+ }
+ if(p.x===G.stairs.x&&p.y===G.stairs.y){ // descend when most of map explored or low on enemies nearby
+   if(G.explored.size>countFloor(G.tiles)*0.55||G.enemies.filter(e=>e.hp>0).length===0){descend();updateHUD();return;}
+ }
+ // Known loot first (only tiles we have explored)
+ const loot=G.items.filter(i=>G.explored.has(key(i.x,i.y)));
+ if(loot.length){const path=bfsPath(G.tiles,{x:p.x,y:p.y},c=>loot.some(i=>i.x===c.x&&i.y===c.y));if(path.length){tryMove(path[0].x-p.x,path[0].y-p.y);return;}}
+ // If stairs known and exploration largely done, head down.
+ if(G.explored.has(key(G.stairs.x,G.stairs.y))&&G.explored.size>countFloor(G.tiles)*0.7){const path=astar(G.tiles,{x:p.x,y:p.y},G.stairs);if(path.length){tryMove(path[0].x-p.x,path[0].y-p.y);return;}}
+ // Frontier exploration: BFS over explored floor to a tile adjacent to unexplored floor.
+ const frontier=bfsPath(G.tiles,{x:p.x,y:p.y},c=>{for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const nx=c.x+dx,ny=c.y+dy;if(isFloor(G.tiles,G.map.width,G.map.height,nx,ny)&&!G.explored.has(key(nx,ny)))return true;}return false;},(x,y)=>G.explored.has(key(x,y)));
+ if(frontier.length){tryMove(frontier[0].x-p.x,frontier[0].y-p.y);return;}
+ // Nothing unexplored reachable in memory: head for stairs via A*.
+ const sp=astar(G.tiles,{x:p.x,y:p.y},G.stairs);if(sp.length){tryMove(sp[0].x-p.x,sp[0].y-p.y);return;}
+ endTurn();
+}
+function gameOver(){if(G.over)return;G.over=true;saveRecord();$("ovTitle").textContent="You Died on Depth "+G.depth;$("ovText").textContent="Run summary\nDepth reached: "+G.depth+"\nKills: "+G.kills+"\nGold collected: "+G.gold+"\nTurns taken: "+G.turns+"\n\nPermadeath — this run is gone. The dungeon below generates anew.";$("overlay").style.display="flex";beep(90,.4,"sawtooth");}
+// ===== Drawn tile sprites — every tile is pre-rendered vector art on an
+// offscreen canvas (zero external assets). Each sprite also gets a dimmed,
+// desaturated twin used for fog-of-war memory rendering. =====
+const SPR=96;
+function makeSpr(fn){const c=document.createElement("canvas");c.width=c.height=SPR;fn(c.getContext("2d"));return c;}
+function dimSpr(c){const d=document.createElement("canvas");d.width=d.height=SPR;const g=d.getContext("2d");g.drawImage(c,0,0);g.globalCompositeOperation="source-atop";g.fillStyle="rgba(13,16,26,.55)";g.fillRect(0,0,SPR,SPR);return d;}
+const OUT="rgba(8,8,14,.6)";
+const SPRITES={},SPRITES_DIM={};
+function defSpr(name,fn){SPRITES[name]=makeSpr(fn);SPRITES_DIM[name]=dimSpr(SPRITES[name]);}
+defSpr("hero",g=>{
+ // sword, held diagonal on the right
+ g.save();g.translate(71,44);g.rotate(-.6);
+ let gr=g.createLinearGradient(0,-34,0,6);gr.addColorStop(0,"#f2f7ff");gr.addColorStop(1,"#93a7c2");
+ g.fillStyle=gr;g.strokeStyle=OUT;g.lineWidth=2.5;
+ g.beginPath();g.moveTo(0,-34);g.lineTo(5,-24);g.lineTo(3,4);g.lineTo(-3,4);g.lineTo(-5,-24);g.closePath();g.fill();g.stroke();
+ g.fillStyle="#f0b35e";g.fillRect(-9,4,18,5);
+ g.fillStyle="#7a4a2b";g.fillRect(-3,9,6,11);
+ g.fillStyle="#f0b35e";g.beginPath();g.arc(0,23,4,0,7);g.fill();
+ g.restore();
+ // shield, on the left
+ g.beginPath();g.moveTo(28,34);g.lineTo(46,38);g.lineTo(46,58);g.quadraticCurveTo(46,72,28,80);g.quadraticCurveTo(10,72,10,58);g.lineTo(10,38);g.closePath();
+ gr=g.createLinearGradient(10,34,46,80);gr.addColorStop(0,"#7e90b0");gr.addColorStop(1,"#45536e");
+ g.fillStyle=gr;g.fill();g.lineWidth=3;g.strokeStyle="#f0b35e";g.stroke();
+ g.fillStyle="#f0b35e";g.beginPath();g.arc(28,56,5,0,7);g.fill();
+ // breastplate
+ g.beginPath();g.moveTo(38,46);g.lineTo(64,46);g.lineTo(68,84);g.quadraticCurveTo(51,90,34,84);g.closePath();
+ gr=g.createLinearGradient(0,46,0,88);gr.addColorStop(0,"#dde5f0");gr.addColorStop(1,"#8794ab");
+ g.fillStyle=gr;g.fill();g.lineWidth=2.5;g.strokeStyle=OUT;g.stroke();
+ g.strokeStyle="#f0b35e";g.lineWidth=2;g.beginPath();g.moveTo(51,48);g.lineTo(51,84);g.stroke();
+ // helm with plume and visor
+ g.beginPath();g.arc(51,32,16,Math.PI,0);g.lineTo(67,40);g.lineTo(35,40);g.closePath();
+ gr=g.createLinearGradient(0,14,0,40);gr.addColorStop(0,"#eef3fa");gr.addColorStop(1,"#97a5bb");
+ g.fillStyle=gr;g.fill();g.lineWidth=2.5;g.strokeStyle=OUT;g.stroke();
+ g.fillStyle="#e74c3c";g.beginPath();g.moveTo(37,22);g.quadraticCurveTo(50,2,66,18);g.quadraticCurveTo(52,12,37,22);g.fill();
+ g.fillStyle="#14161f";g.fillRect(41,33,20,5);
+ g.fillStyle="#ffd94d";g.fillRect(44,34.5,3,2);g.fillRect(55,34.5,3,2);
+});
+defSpr("rat",g=>{
+ g.strokeStyle="#c98a7a";g.lineWidth=5;g.lineCap="round";
+ g.beginPath();g.moveTo(28,60);g.quadraticCurveTo(8,58,12,38);g.stroke();
+ g.fillStyle="#8a6844";
+ g.beginPath();g.ellipse(38,74,7,4,0,0,7);g.ellipse(60,74,7,4,0,0,7);g.fill();
+ const gr=g.createLinearGradient(0,40,0,76);gr.addColorStop(0,"#c49a72");gr.addColorStop(1,"#96754f");
+ g.fillStyle=gr;g.strokeStyle=OUT;g.lineWidth=2.5;
+ g.beginPath();g.ellipse(48,58,27,17,0,0,7);g.fill();g.stroke();
+ g.beginPath();g.ellipse(72,52,13,10,-.2,0,7);g.fill();g.stroke();
+ g.beginPath();g.moveTo(82,50);g.lineTo(93,56);g.lineTo(82,59);g.closePath();g.fill();g.stroke();
+ g.fillStyle="#b08968";g.beginPath();g.arc(63,40,6.5,0,7);g.arc(74,37,5.5,0,7);g.fill();g.stroke();
+ g.fillStyle="#e0a08e";g.beginPath();g.arc(63,40,3,0,7);g.arc(74,37,2.5,0,7);g.fill();
+ g.fillStyle="#14100c";g.beginPath();g.arc(76,50,2.6,0,7);g.fill();
+ g.fillStyle="#fff";g.beginPath();g.arc(77,49,1,0,7);g.fill();
+ g.strokeStyle="rgba(240,240,240,.5)";g.lineWidth=1;g.beginPath();g.moveTo(88,55);g.lineTo(95,52);g.moveTo(88,57);g.lineTo(95,58);g.stroke();
+});
+defSpr("goblin",g=>{
+ g.fillStyle="#6db872";g.strokeStyle=OUT;g.lineWidth=2.5;
+ g.beginPath();g.moveTo(33,36);g.lineTo(6,24);g.lineTo(30,50);g.closePath();g.fill();g.stroke();
+ g.beginPath();g.moveTo(63,36);g.lineTo(90,24);g.lineTo(66,50);g.closePath();g.fill();g.stroke();
+ g.fillStyle="#7bc47f";g.beginPath();g.arc(29,68,7,0,7);g.arc(67,68,7,0,7);g.fill();g.stroke();
+ g.fillStyle="#7a5c3e";g.beginPath();g.moveTo(36,56);g.lineTo(60,56);g.lineTo(65,86);g.lineTo(31,86);g.closePath();g.fill();g.stroke();
+ g.fillStyle="#f0b35e";g.fillRect(31,70,34,4);
+ const gr=g.createLinearGradient(0,20,0,56);gr.addColorStop(0,"#93d698");gr.addColorStop(1,"#63b46a");
+ g.fillStyle=gr;g.beginPath();g.arc(48,38,17,0,7);g.fill();g.stroke();
+ g.fillStyle="#ffd94d";g.beginPath();g.arc(41,38,3.6,0,7);g.arc(55,38,3.6,0,7);g.fill();
+ g.fillStyle="#14161f";g.beginPath();g.arc(41,38,1.7,0,7);g.arc(55,38,1.7,0,7);g.fill();
+ g.strokeStyle="#2e5d33";g.lineWidth=2;g.beginPath();g.moveTo(36,31);g.lineTo(45,34);g.moveTo(60,31);g.lineTo(51,34);g.stroke();
+ g.beginPath();g.moveTo(41,49);g.quadraticCurveTo(48,46,55,49);g.stroke();
+ g.fillStyle="#fff";g.beginPath();g.moveTo(43,49);g.lineTo(45.5,49);g.lineTo(44,53);g.closePath();g.fill();
+});
+defSpr("skeleton",g=>{
+ g.strokeStyle="#8a6b42";g.lineWidth=4;g.lineCap="round";
+ g.beginPath();g.moveTo(76,20);g.quadraticCurveTo(94,48,76,78);g.stroke();
+ g.strokeStyle="rgba(230,230,230,.75)";g.lineWidth=1.5;g.beginPath();g.moveTo(76,20);g.lineTo(76,78);g.stroke();
+ g.strokeStyle="#cfcfcf";g.lineWidth=3.5;
+ g.beginPath();g.moveTo(44,56);g.lineTo(44,84);g.stroke();
+ g.lineWidth=3;g.beginPath();
+ for(let i=0;i<3;i++){const y=62+i*8;g.moveTo(32,y);g.quadraticCurveTo(44,y+5,56,y);}
+ g.stroke();
+ g.beginPath();g.moveTo(52,60);g.lineTo(74,48);g.stroke();
+ const gr=g.createLinearGradient(0,12,0,52);gr.addColorStop(0,"#f4f4f4");gr.addColorStop(1,"#c9c9c9");
+ g.fillStyle=gr;g.strokeStyle=OUT;g.lineWidth=2.5;
+ g.beginPath();g.arc(44,32,16,0,7);g.fill();g.stroke();
+ g.beginPath();g.rect(35,42,18,10);g.fill();g.stroke();
+ g.fillStyle="#14161f";g.beginPath();g.ellipse(37,32,3.6,4.6,0,0,7);g.ellipse(51,32,3.6,4.6,0,0,7);g.fill();
+ g.beginPath();g.moveTo(44,38);g.lineTo(41.5,43);g.lineTo(46.5,43);g.closePath();g.fill();
+ g.strokeStyle="rgba(20,22,31,.6)";g.lineWidth=1.5;g.beginPath();g.moveTo(39,42);g.lineTo(39,52);g.moveTo(44,42);g.lineTo(44,52);g.moveTo(49,42);g.lineTo(49,52);g.stroke();
+});
+defSpr("orc",g=>{
+ g.fillStyle="#3f9e46";g.strokeStyle=OUT;g.lineWidth=2.5;
+ g.beginPath();g.arc(15,66,10,0,7);g.arc(81,66,10,0,7);g.fill();g.stroke();
+ let gr=g.createLinearGradient(0,44,0,90);gr.addColorStop(0,"#4caf50");gr.addColorStop(1,"#2f7d33");
+ g.fillStyle=gr;g.beginPath();g.ellipse(48,66,30,24,0,0,7);g.fill();g.stroke();
+ g.strokeStyle="#7a4a2b";g.lineWidth=7;g.beginPath();g.moveTo(26,52);g.lineTo(70,82);g.stroke();
+ g.fillStyle="#f0b35e";g.beginPath();g.arc(48,67,4.5,0,7);g.fill();
+ gr=g.createLinearGradient(0,14,0,52);gr.addColorStop(0,"#5cb860");gr.addColorStop(1,"#43a047");
+ g.fillStyle=gr;g.beginPath();g.arc(48,34,16,0,7);g.fill();g.strokeStyle=OUT;g.lineWidth=2.5;g.stroke();
+ g.fillStyle="#3d9142";g.fillRect(36,42,24,9);
+ g.fillStyle="#fff";g.beginPath();g.moveTo(38,46);g.lineTo(41,46);g.lineTo(39.5,38);g.closePath();g.fill();
+ g.beginPath();g.moveTo(55,46);g.lineTo(58,46);g.lineTo(56.5,38);g.closePath();g.fill();
+ g.fillStyle="#2f7d33";g.fillRect(33,28,30,6);
+ g.fillStyle="#ff7043";g.beginPath();g.arc(41,37,3,0,7);g.arc(55,37,3,0,7);g.fill();
+ g.fillStyle="#14161f";g.beginPath();g.arc(41,37,1.4,0,7);g.arc(55,37,1.4,0,7);g.fill();
+});
+defSpr("wraith",g=>{
+ const gr=g.createLinearGradient(0,8,0,90);gr.addColorStop(0,"rgba(178,186,255,.95)");gr.addColorStop(1,"rgba(96,108,205,.5)");
+ g.fillStyle=gr;g.strokeStyle="rgba(30,34,70,.6)";g.lineWidth=2.5;
+ g.beginPath();
+ g.moveTo(48,8);
+ g.quadraticCurveTo(70,12,71,44);
+ g.lineTo(70,84);g.quadraticCurveTo(63,74,57,86);g.quadraticCurveTo(51,75,45,86);g.quadraticCurveTo(39,74,33,85);g.quadraticCurveTo(27,75,25,84);
+ g.lineTo(25,44);g.quadraticCurveTo(26,12,48,8);
+ g.closePath();g.fill();g.stroke();
+ g.fillStyle="#12142a";g.beginPath();g.ellipse(48,33,11.5,13,0,0,7);g.fill();
+ g.save();g.shadowColor="#aebaff";g.shadowBlur=8;g.fillStyle="#dfe4ff";
+ g.beginPath();g.arc(43.5,33,2.6,0,7);g.arc(52.5,33,2.6,0,7);g.fill();g.restore();
+ g.fillStyle="rgba(140,150,235,.55)";
+ g.beginPath();g.moveTo(26,50);g.quadraticCurveTo(12,58,16,74);g.quadraticCurveTo(22,62,27,60);g.closePath();g.fill();
+ g.beginPath();g.moveTo(70,50);g.quadraticCurveTo(84,58,80,74);g.quadraticCurveTo(74,62,69,60);g.closePath();g.fill();
+});
+defSpr("potion",g=>{
+ g.fillStyle="#b08968";g.strokeStyle=OUT;g.lineWidth=2;g.fillRect(42,10,12,10);g.strokeRect(42,10,12,10);
+ g.strokeStyle="rgba(20,22,31,.4)";g.lineWidth=1;g.beginPath();g.moveTo(42,15);g.lineTo(54,15);g.stroke();
+ g.fillStyle="rgba(200,230,255,.35)";g.fillRect(41,20,14,12);
+ const gr=g.createLinearGradient(0,30,0,86);gr.addColorStop(0,"#3ddc84");gr.addColorStop(1,"#1e9e57");
+ g.beginPath();g.arc(48,58,25,0,7);g.fillStyle=gr;g.fill();
+ g.lineWidth=3;g.strokeStyle="rgba(215,240,255,.85)";g.stroke();
+ g.fillStyle="rgba(255,255,255,.25)";g.beginPath();g.ellipse(48,44,17,5,0,0,7);g.fill();
+ g.fillStyle="rgba(255,255,255,.5)";g.beginPath();g.arc(40,62,3,0,7);g.arc(54,68,2.2,0,7);g.arc(50,54,1.8,0,7);g.fill();
+ g.fillStyle="rgba(255,255,255,.35)";g.beginPath();g.ellipse(37,50,4.5,9,-.5,0,7);g.fill();
+});
+defSpr("gold",g=>{
+ function coin(x,y,r){const gr=g.createLinearGradient(x,y-r,x,y+r);gr.addColorStop(0,"#ffe97a");gr.addColorStop(1,"#e6b93d");g.fillStyle=gr;g.strokeStyle="#a87b14";g.lineWidth=2;g.beginPath();g.arc(x,y,r,0,7);g.fill();g.stroke();g.strokeStyle="rgba(168,123,20,.7)";g.lineWidth=1.5;g.beginPath();g.arc(x,y,r*.62,0,7);g.stroke();}
+ function stack(x,base,n){for(let i=0;i<n;i++){const y=base-i*7;g.fillStyle="#d9a92f";g.strokeStyle="#a87b14";g.lineWidth=1.8;g.beginPath();g.ellipse(x,y,14,5.5,0,0,7);g.fill();g.stroke();}}
+ stack(34,74,4);stack(58,78,3);
+ coin(74,62,11);coin(24,50,9);
+ g.fillStyle="rgba(255,255,255,.9)";g.beginPath();g.moveTo(52,22);g.lineTo(55,30);g.lineTo(63,33);g.lineTo(55,36);g.lineTo(52,44);g.lineTo(49,36);g.lineTo(41,33);g.lineTo(49,30);g.closePath();g.fill();
+});
+defSpr("sword",g=>{
+ g.save();g.translate(48,48);g.rotate(-.7);
+ const gr=g.createLinearGradient(0,-38,0,0);gr.addColorStop(0,"#f4f9ff");gr.addColorStop(1,"#9db6d2");
+ g.fillStyle=gr;g.strokeStyle=OUT;g.lineWidth=2.5;
+ g.beginPath();g.moveTo(0,-40);g.lineTo(6,-28);g.lineTo(4,6);g.lineTo(-4,6);g.lineTo(-6,-28);g.closePath();g.fill();g.stroke();
+ g.strokeStyle="rgba(90,110,140,.6)";g.lineWidth=1.5;g.beginPath();g.moveTo(0,-30);g.lineTo(0,4);g.stroke();
+ g.fillStyle="#f0b35e";g.fillRect(-11,6,22,6);
+ g.fillStyle="#7a4a2b";g.fillRect(-3.5,12,7,14);
+ g.fillStyle="#f0b35e";g.beginPath();g.arc(0,29,4.5,0,7);g.fill();g.strokeStyle=OUT;g.lineWidth=1.5;g.stroke();
+ g.restore();
+});
+defSpr("armor",g=>{
+ g.beginPath();g.moveTo(48,14);g.lineTo(76,22);g.lineTo(76,50);g.quadraticCurveTo(76,72,48,84);g.quadraticCurveTo(20,72,20,50);g.lineTo(20,22);g.closePath();
+ const gr=g.createLinearGradient(20,14,76,84);gr.addColorStop(0,"#c3d2e6");gr.addColorStop(1,"#66788f");
+ g.fillStyle=gr;g.fill();g.lineWidth=3.5;g.strokeStyle="#f0b35e";g.stroke();
+ g.beginPath();g.moveTo(48,22);g.lineTo(69,28);g.lineTo(69,49);g.quadraticCurveTo(69,66,48,76);g.quadraticCurveTo(27,66,27,49);g.lineTo(27,28);g.closePath();
+ g.lineWidth=1.8;g.strokeStyle="rgba(240,179,94,.55)";g.stroke();
+ g.fillStyle="#39405a";g.fillRect(45.5,24,5,48);
+ g.fillStyle="#f0b35e";g.beginPath();g.arc(48,48,7,0,7);g.fill();g.strokeStyle=OUT;g.lineWidth=1.5;g.stroke();
+ g.fillStyle="#39405a";g.beginPath();g.arc(48,48,3,0,7);g.fill();
+});
+defSpr("heart",g=>{
+ const gr=g.createLinearGradient(0,18,0,84);gr.addColorStop(0,"#ff6b5e");gr.addColorStop(1,"#c0392b");
+ g.fillStyle=gr;g.strokeStyle="rgba(90,10,10,.55)";g.lineWidth=2.5;
+ g.beginPath();g.moveTo(48,82);
+ g.bezierCurveTo(8,60,14,20,35,20);
+ g.bezierCurveTo(44,20,48,27,48,35);
+ g.bezierCurveTo(48,27,52,20,61,20);
+ g.bezierCurveTo(82,20,88,60,48,82);
+ g.fill();g.stroke();
+ g.fillStyle="rgba(255,255,255,.4)";g.beginPath();g.ellipse(33,33,6,4,-.6,0,7);g.fill();
+});
+defSpr("stairs",g=>{
+ g.fillStyle="#0a0c14";g.fillRect(10,12,76,72);
+ g.strokeStyle="#39405a";g.lineWidth=3;g.strokeRect(10,12,76,72);
+ for(let i=0;i<4;i++){const x=16+i*13,y=24+i*13,w=66-i*13;
+  g.fillStyle="rgba(240,179,94,"+(0.95-i*0.2)+")";g.fillRect(x,y,w,5);
+  g.fillStyle="rgba(120,90,40,"+(0.9-i*0.18)+")";g.fillRect(x,y+5,w,8);
+  g.fillStyle="rgba(0,0,0,.35)";g.fillRect(x,y+13,w,2);}
+ g.fillStyle="rgba(240,179,94,.9)";
+ g.beginPath();g.moveTo(30,68);g.lineTo(46,68);g.lineTo(38,77);g.closePath();g.fill();
+});
+function wallArt(g,off){
+ g.strokeStyle="rgba(0,0,0,.30)";g.lineWidth=3;
+ g.beginPath();g.moveTo(0,32);g.lineTo(96,32);g.moveTo(0,64);g.lineTo(96,64);
+ const v1=(24+off)%96,v2=(72+off)%96,v3=(48+off)%96;
+ g.moveTo(v3,0);g.lineTo(v3,32);g.moveTo(v1,32);g.lineTo(v1,64);g.moveTo(v2,32);g.lineTo(v2,64);g.moveTo(v3,64);g.lineTo(v3,96);g.stroke();
+ g.strokeStyle="rgba(255,255,255,.08)";g.lineWidth=2;
+ g.beginPath();g.moveTo(0,35);g.lineTo(96,35);g.moveTo(0,67);g.lineTo(96,67);g.stroke();
+ g.fillStyle="rgba(255,255,255,.05)";g.fillRect(0,0,96,10);
+ g.fillStyle="rgba(0,0,0,.16)";g.fillRect(0,84,96,12);
+ if(off){g.strokeStyle="rgba(0,0,0,.25)";g.lineWidth=2;g.beginPath();g.moveTo(66,6);g.lineTo(60,20);g.lineTo(67,32);g.stroke();}
+}
+function floorArt(g,v){
+ let s=1234+v*777;const rnd=()=>{s=(s*16807)%2147483647;return s/2147483647;};
+ for(let i=0;i<12;i++){const x=6+rnd()*84,y=6+rnd()*84,r=1+rnd()*1.8;g.fillStyle=rnd()<.5?"rgba(255,255,255,.05)":"rgba(0,0,0,.14)";g.beginPath();g.arc(x,y,r,0,7);g.fill();}
+ if(v===2){g.strokeStyle="rgba(0,0,0,.20)";g.lineWidth=2;g.beginPath();g.moveTo(14,80);g.lineTo(34,62);g.lineTo(44,66);g.lineTo(62,48);g.stroke();}
+ if(v===3){g.strokeStyle="rgba(0,0,0,.16)";g.lineWidth=2;g.beginPath();g.moveTo(70,10);g.lineTo(62,30);g.lineTo(70,44);g.stroke();}
+}
+const wallTex=[makeSpr(g=>wallArt(g,0)),makeSpr(g=>wallArt(g,48))];
+const floorTex=[0,1,2,3].map(v=>makeSpr(g=>floorArt(g,v)));
+// Rendering with FOV gradient + torch flicker + particles.
+let last=0,tAcc=0;
+function draw(ts){
+ requestAnimationFrame(draw);
+ const dt=Math.min(.05,(ts-last)/1000||0);last=ts;tAcc+=dt;
+ if(G&&G.demo&&!G.over&&!G.paused&&!helpOpen){G.aiTimer+=dt;if(G.aiTimer>0.34){G.aiTimer=0;aiStep();}}
+ if(G&&G.pathQueue&&G.pathQueue.length&&!G.demo&&!G.over&&!G.paused&&!helpOpen){G.aiTimer+=dt;if(G.aiTimer>0.13){G.aiTimer=0;const s=G.pathQueue.shift();tryMove(s.x-G.player.x,s.y-G.player.y);if(enemyAt(s.x,s.y))G.pathQueue=[];}}
+ if(!G)return;
+ ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+ const vw=W/devicePixelRatio,vh=H/devicePixelRatio;ctx.fillStyle="#05060a";ctx.fillRect(0,0,vw,vh);
+ const tile=Math.max(18,Math.min(34,Math.floor(Math.min(vw/26,vh/19))));
+ const camX=G.player.x*tile-vw/2+tile/2,camY=G.player.y*tile-vh/2+tile/2;
+ const flicker=0.92+Math.sin(ts*0.011)*0.04+Math.sin(ts*0.023)*0.03;
+ for(let y=0;y<G.map.height;y++)for(let x=0;x<G.map.width;x++){
+   const sx=x*tile-camX,sy=y*tile-camY;if(sx<-tile||sy<-tile||sx>vw||sy>vh)continue;
+   const k=key(x,y),vis=G.visible.has(k),exp=G.explored.has(k);if(!exp)continue;
+   const isW=G.tiles[y][x]===0;
+   if(vis){
+     const d=Math.hypot(x-G.player.x,y-G.player.y);const glow=Math.max(.35,1-d/11)*flicker;
+     ctx.fillStyle=isW?`rgb(${52*glow+18},${48*glow+16},${70*glow+22})`:`rgb(${38*glow+10},${36*glow+10},${50*glow+14})`;
+   }else ctx.fillStyle=isW?"#12141d":"#0d0f16";
+   ctx.fillRect(sx,sy,tile-1,tile-1);
+   ctx.globalAlpha=vis?(isW?.9:.8):(isW?.5:.32);
+   ctx.drawImage(isW?wallTex[(x+y)&1]:floorTex[(x*31+y*17)&3],sx,sy,tile-1,tile-1);
+   ctx.globalAlpha=1;
+   if(!isW&&vis&&((x*7+y*13)%17===0)){ctx.fillStyle="#f0b35e";ctx.globalAlpha=.75*flicker;ctx.fillRect(sx+tile*.42,sy+tile*.18,3,3);ctx.globalAlpha=1;} // torch sparks on lit floor
+ }
+ function drawEnt(x,y,spr){const sx=x*tile-camX,sy=y*tile-camY;ctx.fillStyle="rgba(0,0,0,.35)";ctx.beginPath();ctx.ellipse(sx+tile/2,sy+tile*.84,tile*.30,tile*.10,0,0,7);ctx.fill();ctx.drawImage(spr,sx+tile*.05,sy+tile*.05,tile*.9,tile*.9);}
+ const stK=key(G.stairs.x,G.stairs.y),stVis=G.visible.has(stK);
+ if(G.explored.has(stK)){const sx=G.stairs.x*tile-camX,sy=G.stairs.y*tile-camY;if(stVis){ctx.shadowColor="#f0b35e";ctx.shadowBlur=10;}ctx.globalAlpha=stVis?1:.92;ctx.drawImage(stVis?SPRITES.stairs:SPRITES_DIM.stairs,sx+1,sy+1,tile-3,tile-3);ctx.shadowBlur=0;ctx.globalAlpha=1;}
+ for(const it of G.items){if(!G.visible.has(key(it.x,it.y)))continue;drawEnt(it.x,it.y,SPRITES[it.kind]);}
+ for(const e of G.enemies){if(e.hp>0&&G.visible.has(key(e.x,e.y))){drawEnt(e.x,e.y,SPRITES[e.type]);ctx.fillStyle="#000";ctx.fillRect(e.x*tile-camX+3,e.y*tile-camY+2,tile-7,4);ctx.fillStyle="#e74c3c";ctx.fillRect(e.x*tile-camX+3,e.y*tile-camY+2,(tile-7)*Math.max(0,e.hp/e.maxhp),4);}}
+ // Hero knight — pulses with a red glow when badly wounded (HP <= 30%).
+ {const sx=G.player.x*tile-camX,sy=G.player.y*tile-camY;ctx.fillStyle="rgba(0,0,0,.35)";ctx.beginPath();ctx.ellipse(sx+tile/2,sy+tile*.84,tile*.30,tile*.10,0,0,7);ctx.fill();
+  if(G.player.hp<=G.player.maxhp*.3){ctx.shadowColor="#e74c3c";ctx.shadowBlur=11+7*Math.sin(tAcc*6);}
+  ctx.drawImage(SPRITES.hero,sx+tile*.04,sy+tile*.04,tile*.92,tile*.92);ctx.shadowBlur=0;}
+ // Particles in world space
+ particles=particles.filter(pt=>pt.life>0);
+ for(const pt of particles){pt.x+=pt.vx;pt.y+=pt.vy;pt.life-=.06;ctx.globalAlpha=Math.max(0,pt.life);ctx.fillStyle=pt.color;ctx.fillRect(pt.x*tile-camX,pt.y*tile-camY,4,4);ctx.globalAlpha=1;}
+ if(G.paused){ctx.fillStyle="#000a";ctx.fillRect(0,0,vw,vh);ctx.fillStyle="#f0b35e";ctx.font="bold 28px system-ui";ctx.textAlign="center";ctx.fillText("PAUSED",vw/2,vh/2);}
+}
+requestAnimationFrame(draw);
+// Input — any input ends demo.
+function takeControl(){if(G&&G.demo){G.demo=false;G.pathQueue=[];log("You take control. Good luck, delver.");updateHUD();}}
+let helpOpen=false;
+function setHelp(open){helpOpen=open;$("helpOverlay").style.display=open?"flex":"none";}
+addEventListener("keydown",e=>{
+ const k=e.key.toLowerCase();
+ if(helpOpen){if(k==="escape"){setHelp(false);}e.preventDefault();return;}
+ if(["arrowup","arrowdown","arrowleft","arrowright"," "].includes(k)||e.key===" ")e.preventDefault();
+ if(k==="m"){muted=!muted;localStorage.setItem("deepDelveMute",muted?"1":"0");updateHUD();return;}
+ if(k==="p"||k==="escape"){if(G){G.paused=!G.paused;updateHUD();}return;}
+ takeControl();
+ if(!G||G.over)return;
+ if(k==="w"||k==="arrowup")tryMove(0,-1);
+ else if(k==="s"||k==="arrowdown")tryMove(0,1);
+ else if(k==="a"||k==="arrowleft")tryMove(-1,0);
+ else if(k==="d"||k==="arrowright")tryMove(1,0);
+ else if(k==="q"){if(drinkPotion())endTurn();}
+ else if(k===">"||k==="enter"){if(!descend())log("No stairs here.");updateHUD();}
+ else if(k===".")endTurn();
+});
+canvas.addEventListener("pointerdown",e=>{
+ takeControl();if(!G||G.over)return;
+ const r=canvas.getBoundingClientRect();const vw=r.width,vh=r.height;const tile=Math.max(18,Math.min(34,Math.floor(Math.min(vw/26,vh/19))));
+ const camX=G.player.x*tile-vw/2+tile/2,camY=G.player.y*tile-vh/2+tile/2;
+ const tx=Math.floor((e.clientX-r.left+camX)/tile),ty=Math.floor((e.clientY-r.top+camY)/tile);
+ if(tx===G.player.x&&ty===G.player.y)return;
+ if(enemyAt(tx,ty)&&Math.abs(tx-G.player.x)+Math.abs(ty-G.player.y)===1){tryMove(tx-G.player.x,ty-G.player.y);return;}
+ if(isFloor(G.tiles,G.map.width,G.map.height,tx,ty)){const path=astar(G.tiles,{x:G.player.x,y:G.player.y},{x:tx,y:ty});if(path.length)G.pathQueue=path;}
+});
+document.querySelectorAll("#dpad button").forEach(b=>b.addEventListener("pointerdown",ev=>{ev.preventDefault();takeControl();const[dx,dy]=b.dataset.dir.split(",").map(Number);tryMove(dx,dy);}));
+$("btnPause").onclick=()=>{if(G)G.paused=!G.paused;};
+$("btnMute").onclick=()=>{muted=!muted;localStorage.setItem("deepDelveMute",muted?"1":"0");updateHUD();};
+$("btnFull").onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();};
+$("btnNew").onclick=()=>{$("overlay").style.display="none";newRun();G.demo=false;updateHUD();};
+$("btnDemo").onclick=()=>{if(G){G.demo=true;updateHUD();}};
+$("btnAgain").onclick=()=>{$("overlay").style.display="none";newRun();G.demo=false;updateHUD();};
+$("btnHelp").onclick=()=>setHelp(true);
+$("btnHelpClose").onclick=()=>setHelp(false);
+$("helpOverlay").addEventListener("pointerdown",e=>{if(e.target===$("helpOverlay"))setHelp(false);});
+newRun();
+
+</script>
+</body>
+</html>
